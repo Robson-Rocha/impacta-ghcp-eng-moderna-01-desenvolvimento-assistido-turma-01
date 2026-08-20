@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="TrainingCatalog.Api/TrainingCatalog.Api.csproj" />
+  <Project Path="TrainingCatalog.Domain/TrainingCatalog.Domain.csproj" />
+  <Project Path="TrainingCatalog.Infrastructure/TrainingCatalog.Infrastructure.csproj" />
+  <Project Path="TrainingCatalog.Tests/TrainingCatalog.Tests.csproj" />
+  <Project Path="TrainingCatalog.Web/TrainingCatalog.Web.csproj" />
+</Solution>
