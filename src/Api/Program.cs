@@ -1,10 +1,46 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using TrainingCatalog.Application;
 using TrainingCatalog.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<ITrainingStore, InMemoryTrainingStore>();
+var configuredConnectionString = builder.Configuration.GetConnectionString("TrainingCatalog")
+	?? throw new InvalidOperationException("A connection string 'TrainingCatalog' não foi configurada.");
+var connectionString = new SqliteConnectionStringBuilder(configuredConnectionString);
+
+if (connectionString.DataSource != ":memory:" && !Path.IsPathRooted(connectionString.DataSource))
+{
+	connectionString.DataSource = Path.Combine(builder.Environment.ContentRootPath, connectionString.DataSource);
+}
+
+var databaseDirectory = Path.GetDirectoryName(connectionString.DataSource);
+
+if (!string.IsNullOrEmpty(databaseDirectory))
+{
+	Directory.CreateDirectory(databaseDirectory);
+}
+
+builder.Services.AddDbContext<TrainingCatalogDbContext>(options => options.UseSqlite(connectionString.ToString()));
+builder.Services.AddScoped<ITrainingStore, EfTrainingStore>();
+var clientOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+	builder.Configuration["ClientOrigin"] ?? "http://localhost:5152",
+	"http://127.0.0.1:5152"
+};
+var codespaceName = Environment.GetEnvironmentVariable("CODESPACE_NAME");
+var forwardingDomain = Environment.GetEnvironmentVariable("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN");
+
+if (!string.IsNullOrEmpty(codespaceName) && !string.IsNullOrEmpty(forwardingDomain))
+{
+	clientOrigins.Add($"https://{codespaceName}-5152.{forwardingDomain}");
+}
+
+builder.Services.AddCors(options => options.AddPolicy("Client", policy => policy
+	.WithOrigins([.. clientOrigins])
+	.AllowAnyHeader()
+	.AllowAnyMethod()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -14,11 +50,12 @@ app.UseHttpsRedirection();
 
 if (app.Environment.IsDevelopment())
 {
+	app.UseCors("Client");
 	app.UseSwagger();
 	app.UseSwaggerUI();
 }
 
-app.MapPost("/api/trainings", (CreateTrainingRequest request, ITrainingStore store) =>
+app.MapPost("/api/trainings", async (CreateTrainingRequest request, ITrainingStore store, CancellationToken cancellationToken) =>
 {
 	var errors = new Dictionary<string, string[]>();
 
@@ -57,7 +94,7 @@ app.MapPost("/api/trainings", (CreateTrainingRequest request, ITrainingStore sto
 		startDate,
 		request.DurationHours);
 
-	if (!store.TryAdd(training))
+	if (!await store.TryAddAsync(training, cancellationToken))
 	{
 		return Results.Conflict(new
 		{
@@ -74,18 +111,19 @@ app.MapPost("/api/trainings", (CreateTrainingRequest request, ITrainingStore sto
 	.Produces(StatusCodes.Status400BadRequest)
 	.Produces(StatusCodes.Status409Conflict);
 
-app.MapGet("/api/trainings", (ITrainingStore store) => Results.Ok(store.GetAll()))
+app.MapGet("/api/trainings", async (ITrainingStore store, CancellationToken cancellationToken) =>
+	Results.Ok(await store.GetAllAsync(cancellationToken)))
 	.Produces<IReadOnlyCollection<Training>>(StatusCodes.Status200OK);
 
-app.MapGet("/api/trainings/{id:guid}", (Guid id, ITrainingStore store) =>
+app.MapGet("/api/trainings/{id:guid}", async (Guid id, ITrainingStore store, CancellationToken cancellationToken) =>
 {
-	var training = store.GetById(id);
+	var training = await store.GetByIdAsync(id, cancellationToken);
 	return training is null ? Results.NotFound() : Results.Ok(training);
 })
 	.Produces<Training>(StatusCodes.Status200OK)
 	.Produces(StatusCodes.Status404NotFound);
 
-app.MapPut("/api/trainings/{id:guid}", (Guid id, CreateTrainingRequest request, ITrainingStore store) =>
+app.MapPut("/api/trainings/{id:guid}", async (Guid id, CreateTrainingRequest request, ITrainingStore store, CancellationToken cancellationToken) =>
 {
 	var errors = new Dictionary<string, string[]>();
 
@@ -124,7 +162,7 @@ app.MapPut("/api/trainings/{id:guid}", (Guid id, CreateTrainingRequest request, 
 		startDate,
 		request.DurationHours);
 
-	return store.Update(training) switch
+	return await store.UpdateAsync(training, cancellationToken) switch
 	{
 		UpdateTrainingResult.Updated => Results.Ok(training),
 		UpdateTrainingResult.NotFound => Results.NotFound(),
@@ -143,8 +181,8 @@ app.MapPut("/api/trainings/{id:guid}", (Guid id, CreateTrainingRequest request, 
 	.Produces(StatusCodes.Status404NotFound)
 	.Produces(StatusCodes.Status409Conflict);
 
-app.MapDelete("/api/trainings/{id:guid}", (Guid id, ITrainingStore store) =>
-    store.Delete(id) ? Results.NoContent() : Results.NotFound())
+app.MapDelete("/api/trainings/{id:guid}", async (Guid id, ITrainingStore store, CancellationToken cancellationToken) =>
+	await store.DeleteAsync(id, cancellationToken) ? Results.NoContent() : Results.NotFound())
     .Produces(StatusCodes.Status204NoContent)
     .Produces(StatusCodes.Status404NotFound);
 

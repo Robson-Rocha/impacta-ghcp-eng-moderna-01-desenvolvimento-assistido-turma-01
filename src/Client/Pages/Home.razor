@@ -1,0 +1,251 @@
+@page "/"
+@using System.Net
+@using System.Text.Json
+@inject HttpClient Http
+
+<PageTitle>Catálogo de treinamentos</PageTitle>
+
+<main class="catalog-shell">
+    <header class="masthead">
+        <a class="brand" href="/" aria-label="Catálogo de treinamentos">
+            <span class="brand-mark" aria-hidden="true">TC</span>
+            <span>Treinamentos internos</span>
+        </a>
+        <span class="catalog-count">@Trainings.Count @CountLabel</span>
+    </header>
+
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">Catálogo da equipe</p>
+        <h1 id="page-title">Planeje o próximo aprendizado.</h1>
+        <p>Cadastre uma nova experiência e acompanhe a agenda de treinamentos internos.</p>
+    </section>
+
+    <div class="workspace">
+        <section class="training-form" aria-labelledby="form-title">
+            <div class="section-heading">
+                <span class="section-number">01</span>
+                <div>
+                    <p class="eyebrow">Novo treinamento</p>
+                    <h2 id="form-title">Dados essenciais</h2>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(SuccessMessage))
+            {
+                <div class="notice notice-success" role="status">@SuccessMessage</div>
+            }
+
+            @if (!string.IsNullOrEmpty(GeneralError))
+            {
+                <div class="notice notice-error" role="alert">@GeneralError</div>
+            }
+
+            <form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+                <div class="field field-wide">
+                    <label for="title">Título</label>
+                    <input id="title" name="title" autocomplete="off" placeholder="Ex.: Fundamentos de APIs" @bind="Title" disabled="@IsSubmitting" aria-describedby="title-error" />
+                    <span id="title-error" class="field-error">@GetFieldError("title")</span>
+                </div>
+
+                <div class="field field-wide">
+                    <label for="description">Descrição</label>
+                    <textarea id="description" name="description" rows="4" placeholder="Objetivo e conteúdo do treinamento" @bind="Description" disabled="@IsSubmitting" aria-describedby="description-error"></textarea>
+                    <span id="description-error" class="field-error">@GetFieldError("description")</span>
+                </div>
+
+                <div class="field-row">
+                    <div class="field">
+                        <label for="start-date">Data de início</label>
+                        <input id="start-date" name="startDate" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="StartDate" disabled="@IsSubmitting" aria-describedby="start-date-error" />
+                        <span id="start-date-error" class="field-error">@GetFieldError("startDate")</span>
+                    </div>
+
+                    <div class="field">
+                        <label for="duration-hours">Carga horária</label>
+                        <div class="input-suffix">
+                            <input id="duration-hours" name="durationHours" type="number" min="1" inputmode="numeric" placeholder="8" @bind="DurationHours" disabled="@IsSubmitting" aria-describedby="duration-error" />
+                            <span aria-hidden="true">horas</span>
+                        </div>
+                        <span id="duration-error" class="field-error">@GetFieldError("durationHours")</span>
+                    </div>
+                </div>
+
+                <button class="submit-button" type="submit" disabled="@IsSubmitting">
+                    @if (IsSubmitting)
+                    {
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span>Salvando...</span>
+                    }
+                    else
+                    {
+                        <span>Cadastrar treinamento</span>
+                        <span aria-hidden="true">→</span>
+                    }
+                </button>
+            </form>
+        </section>
+
+        <section class="training-list" aria-labelledby="list-title">
+            <div class="section-heading">
+                <span class="section-number">02</span>
+                <div>
+                    <p class="eyebrow">Agenda</p>
+                    <h2 id="list-title">Próximos treinamentos</h2>
+                </div>
+            </div>
+
+            @if (IsLoadingTrainings)
+            {
+                <p class="list-status" role="status">Carregando catálogo...</p>
+            }
+            else if (!string.IsNullOrEmpty(ListError))
+            {
+                <div class="notice notice-error" role="alert">@ListError</div>
+            }
+            else if (Trainings.Count == 0)
+            {
+                <div class="empty-state">
+                    <span class="empty-mark" aria-hidden="true">+</span>
+                    <p>O primeiro treinamento começa aqui.</p>
+                </div>
+            }
+            else
+            {
+                <ol class="training-items">
+                    @foreach (var training in Trainings)
+                    {
+                        <li>
+                            <time datetime="@training.StartDate.ToString("yyyy-MM-dd")">
+                                <strong>@training.StartDate.ToString("dd")</strong>
+                                <span>@training.StartDate.ToString("MMM").TrimEnd('.')</span>
+                            </time>
+                            <div class="training-summary">
+                                <h3>@training.Title</h3>
+                                <p>@training.Description</p>
+                                <span>@training.DurationHours h</span>
+                            </div>
+                        </li>
+                    }
+                </ol>
+            }
+        </section>
+    </div>
+</main>
+
+@code {
+    private string Title { get; set; } = string.Empty;
+    private string Description { get; set; } = string.Empty;
+    private DateTime? StartDate { get; set; }
+    private string DurationHours { get; set; } = string.Empty;
+    private bool IsSubmitting { get; set; }
+    private bool IsLoadingTrainings { get; set; }
+    private string? SuccessMessage { get; set; }
+    private string? GeneralError { get; set; }
+    private string? ListError { get; set; }
+    private IReadOnlyCollection<Training> Trainings { get; set; } = [];
+    private Dictionary<string, string[]> FieldErrors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private string CountLabel => Trainings.Count == 1 ? "treinamento" : "treinamentos";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTrainingsAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (IsSubmitting)
+        {
+            return;
+        }
+
+        IsSubmitting = true;
+        SuccessMessage = null;
+        GeneralError = null;
+        FieldErrors.Clear();
+
+        _ = int.TryParse(DurationHours, out var durationHours);
+        var request = new CreateTrainingRequest(Title, Description, StartDate?.ToString("yyyy-MM-dd"), durationHours);
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/trainings", request);
+
+            if (response.StatusCode == HttpStatusCode.Created)
+            {
+                var createdTraining = await response.Content.ReadFromJsonAsync<Training>();
+                SuccessMessage = createdTraining is null
+                    ? "Treinamento cadastrado com sucesso."
+                    : $"“{createdTraining.Title}” foi cadastrado com sucesso.";
+                ResetForm();
+                await LoadTrainingsAsync();
+                return;
+            }
+
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+            {
+                var apiError = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+                FieldErrors = apiError?.Errors is null
+                    ? new(StringComparer.OrdinalIgnoreCase)
+                    : new(apiError.Errors, StringComparer.OrdinalIgnoreCase);
+                GeneralError = FieldErrors.Count == 0
+                    ? "Não foi possível cadastrar. Revise os dados e tente novamente."
+                    : "Revise os campos indicados para concluir o cadastro.";
+                return;
+            }
+
+            GeneralError = $"Não foi possível cadastrar o treinamento (HTTP {(int)response.StatusCode}). Tente novamente.";
+        }
+        catch (HttpRequestException)
+        {
+            GeneralError = "Não foi possível conectar à API. Verifique se o serviço está em execução e tente novamente.";
+        }
+        catch (JsonException)
+        {
+            GeneralError = "A API retornou uma resposta inesperada. Tente novamente.";
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+
+    private async Task LoadTrainingsAsync()
+    {
+        IsLoadingTrainings = true;
+        ListError = null;
+
+        try
+        {
+            Trainings = await Http.GetFromJsonAsync<IReadOnlyCollection<Training>>("api/trainings") ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            ListError = "Não foi possível carregar o catálogo. Verifique se a API está em execução.";
+        }
+        catch (JsonException)
+        {
+            ListError = "O catálogo recebeu uma resposta inesperada da API.";
+        }
+        finally
+        {
+            IsLoadingTrainings = false;
+        }
+    }
+
+    private string? GetFieldError(string fieldName)
+    {
+        return FieldErrors.TryGetValue(fieldName, out var errors) ? string.Join(" ", errors) : null;
+    }
+
+    private void ResetForm()
+    {
+        Title = string.Empty;
+        Description = string.Empty;
+        StartDate = null;
+        DurationHours = string.Empty;
+        FieldErrors.Clear();
+    }
+
+    private sealed record ApiErrorResponse(Dictionary<string, string[]> Errors);
+}

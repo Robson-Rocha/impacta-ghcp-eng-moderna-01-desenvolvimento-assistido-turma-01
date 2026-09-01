@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - checkpoint/04-completar-api
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'ga'
+
+      - name: Install SQLite
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes sqlite3
+          sqlite3 --version
+
+      - name: Restore dependencies
+        run: dotnet restore src/TrainingCatalog.slnx
+
+      - name: Build
+        run: dotnet build src/TrainingCatalog.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test src/TrainingCatalog.slnx --configuration Release --no-build

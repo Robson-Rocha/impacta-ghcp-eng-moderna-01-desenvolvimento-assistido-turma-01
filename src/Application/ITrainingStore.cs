@@ -9,13 +9,13 @@ public enum UpdateTrainingResult
 
 public interface ITrainingStore
 {
-    bool TryAdd(Training training);
+    Task<bool> TryAddAsync(Training training, CancellationToken cancellationToken = default);
 
-    IReadOnlyCollection<Training> GetAll();
+    Task<IReadOnlyCollection<Training>> GetAllAsync(CancellationToken cancellationToken = default);
 
-    Training? GetById(Guid id);
+    Task<Training?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
-    UpdateTrainingResult Update(Training training);
+    Task<UpdateTrainingResult> UpdateAsync(Training training, CancellationToken cancellationToken = default);
 
-    bool Delete(Guid id);
+    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }

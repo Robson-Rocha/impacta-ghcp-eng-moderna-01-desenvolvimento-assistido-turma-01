@@ -112,9 +112,15 @@ Operações adicionais de API podem ser implementadas depois com contratos expl�
 
 ## Decisões ainda abertas
 
-- provedor e configuração do banco de dados;
 - organização interna dos projetos, desde que preserve os contratos;
 - detalhes visuais da interface;
 - estratégia adicional de testes além da evidência mínima.
 
 Decisões abertas devem ser resolvidas antes da etapa que depende delas e registradas neste documento quando alterarem o comportamento esperado.
+
+## Decisões de persistência
+
+- provedor: SQLite com Entity Framework Core;
+- banco local: `src/Api/data/training-catalog.db`, com caminho resolvido em relação ao diretório de conteúdo da API;
+- evolução do esquema: migrations do Entity Framework Core aplicadas explicitamente, sem atualização automática na inicialização da API;
+- testes: um novo banco SQLite com estado conhecido para cada teste.

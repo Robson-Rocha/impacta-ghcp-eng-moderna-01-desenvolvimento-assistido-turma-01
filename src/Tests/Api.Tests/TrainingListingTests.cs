@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 using TrainingCatalog.Application;
 
 namespace TrainingCatalog.Api.Tests;
@@ -10,7 +9,7 @@ public sealed class TrainingListingTests
     [Fact]
     public async Task ReturnsEmptyCollectionWhenCatalogHasNoTrainings()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new TrainingCatalogApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/trainings");
@@ -24,7 +23,7 @@ public sealed class TrainingListingTests
     [Fact]
     public async Task ReturnsTrainingAfterItIsCreated()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new TrainingCatalogApiFactory();
         using var client = factory.CreateClient();
         var request = new CreateTrainingRequest(
             "Fundamentos de C#",
@@ -44,5 +43,34 @@ public sealed class TrainingListingTests
         Assert.Equal(request.Description, training.Description);
         Assert.Equal(DateOnly.Parse(request.StartDate!), training.StartDate);
         Assert.Equal(request.DurationHours, training.DurationHours);
+    }
+
+    [Fact]
+    public async Task ReturnsTrainingAfterApiRestarts()
+    {
+        var databasePath = Path.Combine(
+            Path.GetTempPath(),
+            $"training-catalog-restart-{Guid.NewGuid():N}.db");
+        var request = new CreateTrainingRequest(
+            "Fundamentos de C#",
+            "Introdução ao C#",
+            "2026-09-15",
+            8);
+
+        using (var firstFactory = new TrainingCatalogApiFactory(databasePath, deleteDatabaseOnDispose: false))
+        using (var firstClient = firstFactory.CreateClient())
+        {
+            var creationResponse = await firstClient.PostAsJsonAsync("/api/trainings", request);
+            Assert.Equal(HttpStatusCode.Created, creationResponse.StatusCode);
+        }
+
+        using var secondFactory = new TrainingCatalogApiFactory(databasePath);
+        using var secondClient = secondFactory.CreateClient();
+
+        var response = await secondClient.GetAsync("/api/trainings");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var trainings = await response.Content.ReadFromJsonAsync<Training[]>();
+        Assert.Single(trainings!);
     }
 }
